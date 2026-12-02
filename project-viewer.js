@@ -4,7 +4,13 @@
   "use strict";
 
   const projects = window.ArchiSaffProjects || [];
-  const projectId = new URLSearchParams(location.search).get("id");
+  const staticProjectId = document.querySelector("#projectDetail")?.dataset.projectId;
+  const projectId = staticProjectId || new URLSearchParams(location.search).get("id");
+  // Keep old shared project links working without indexing duplicate content.
+  if (!staticProjectId && projectId === "archway-markets") {
+    location.replace(new URL("archway-markets.html" + location.hash, location.href).href);
+    return;
+  }
   const index = projects.findIndex(project => project.id === projectId);
   const project = projects[index];
   const mount = document.querySelector("#projectDocuments");
@@ -30,7 +36,11 @@
     return;
   }
 
-  document.title = project.title + " — Archi/Saff";
+  if (!staticProjectId) document.title = project.title + " — Archi/Saff";
+  if (!staticProjectId) {
+    const description = document.querySelector('meta[name="description"]');
+    if (description) description.content = project.description;
+  }
   byId("projectTitle").textContent = project.title;
   byId("projectNumber").textContent = project.number;
   byId("projectCategory").textContent = project.category;
@@ -40,7 +50,7 @@
   byId("pdfDemoNotice").hidden = !project.demo;
 
   const following = projects[(index + 1) % projects.length];
-  byId("nextProject").href = "project.html?id=" + encodeURIComponent(following.id);
+  byId("nextProject").href = following.id === "archway-markets" ? "archway-markets.html" : "project.html?id=" + encodeURIComponent(following.id);
   byId("nextProjectName").textContent = following.title;
 
   const documents = [
@@ -72,6 +82,24 @@
     pending.append(copy);
     container.append(pending);
   };
+
+  // Request the PDF engine only when a real reader is opened/approaches view.
+  let enginePromise;
+  function loadPdfEngine() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (!enginePromise) {
+      enginePromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+        script.crossOrigin = "anonymous";
+        script.referrerPolicy = "no-referrer";
+        script.onload = () => window.pdfjsLib ? resolve(window.pdfjsLib) : reject(new Error("PDF engine unavailable"));
+        script.onerror = () => reject(new Error("PDF engine failed to load"));
+        document.head.append(script);
+      });
+    }
+    return enginePromise;
+  }
 
   function createPdfReader(file, key, documentIndex) {
     const article = template.content.firstElementChild.cloneNode(true);
@@ -121,6 +149,7 @@
     stateText.textContent = "This PDF loads automatically when it enters view. You can also open it now.";
 
     let pdf = null;
+    let loadingTask = null;
     let pageNumber = 1;
     let total = 0;
     let zoom = 100;
@@ -149,6 +178,10 @@
       if (currentRender) currentRender.cancel();
       currentRender = null;
       pdf = null;
+      if (loadingTask) {
+        loadingTask.destroy().catch(() => {});
+        loadingTask = null;
+      }
       loading.hidden = true;
       canvas.hidden = true;
       stage.hidden = false;
@@ -229,15 +262,13 @@
       loading.hidden = false;
       toolbar.hidden = false;
       updateControls();
-      if (!window.pdfjsLib) {
-        useNativeViewer();
-        return;
-      }
       try {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        const engine = await loadPdfEngine();
+        engine.GlobalWorkerOptions.workerSrc =
           "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-        const task = window.pdfjsLib.getDocument({url});
-        pdf = await task.promise;
+        // CVE-2024-4367 mitigation; range requests where supported, no background prefetch.
+        loadingTask = engine.getDocument({url, isEvalSupported: false, disableAutoFetch: true, disableStream: true});
+        pdf = await loadingTask.promise;
         total = pdf.numPages;
         if (!total) throw new Error("PDF has no pages");
         updateControls();
@@ -345,7 +376,7 @@
           observe.disconnect();
           load();
         }
-      }, {rootMargin: "300px 0px"});
+      }, {rootMargin: "100px 0px"});
       observer.observe(article);
     }
     return article;
