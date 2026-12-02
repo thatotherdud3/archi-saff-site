@@ -101,7 +101,7 @@ if (loader) {
 
 /* A restrained page fade for project links; the branded main-page transition remains intact. */
 const projectPagePath = siteDirectory + 'project.html';
-const isProjectDetail = url => url.pathname === projectPagePath;
+const isProjectDetail = url => url.pathname === projectPagePath || url.pathname === siteDirectory + 'archway-markets.html';
 document.addEventListener('click', event => {
   const link = event.target.closest('a[href]');
   if (!link || navigating || event.defaultPrevented || event.button !== 0 ||
