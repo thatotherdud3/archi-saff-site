@@ -93,8 +93,18 @@
         script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
         script.crossOrigin = "anonymous";
         script.referrerPolicy = "no-referrer";
-        script.onload = () => window.pdfjsLib ? resolve(window.pdfjsLib) : reject(new Error("PDF engine unavailable"));
-        script.onerror = () => reject(new Error("PDF engine failed to load"));
+        const fail = message => {
+          clearTimeout(timeout);
+          script.remove();
+          reject(new Error(message));
+        };
+        const timeout = setTimeout(() => fail("PDF engine timed out"), 15000);
+        script.onload = () => {
+          clearTimeout(timeout);
+          if (window.pdfjsLib) resolve(window.pdfjsLib);
+          else fail("PDF engine unavailable");
+        };
+        script.onerror = () => fail("PDF engine failed to load");
         document.head.append(script);
       });
     }
@@ -188,29 +198,41 @@
       state.hidden = true;
       toolbar.hidden = false;
       frame.hidden = false;
-      if (frame.src !== url) frame.src = url;
+      // A missing file is not a rendering failure: avoid a misleading blank frame.
+      const missing = error?.name === "MissingPDFException" || error?.status === 404 || error?.status === 410;
+      if (missing) {
+        stage.hidden = true;
+        state.hidden = false;
+        stateTitle.textContent = "DOCUMENT UNAVAILABLE";
+        stateText.textContent = "This PDF file could not be found. Please try again later.";
+        loadButton.hidden = true;
+        frame.hidden = true;
+        toolbar.hidden = true;
+        help.textContent = "";
+      } else if (frame.src !== url) frame.src = url;
       for (const element of [back, forward, minus, plus, fit, percentage]) {
         element.hidden = true;
       }
       pick(".pdf-pages").hidden = true;
-      help.textContent = "Using your browser's PDF controls. Open or download the original if the preview is unavailable.";
+      if (!missing) help.textContent = "Using your browser's PDF controls. Open or download the original if the preview is unavailable.";
       if (error) console.warn("Archi/Saff: native PDF fallback for " + name, error);
     }
 
     async function draw() {
-      if (!pdf) return;
+      if (!pdf || !stage.clientWidth) return;
       const sequence = ++generation;
-      if (currentRender) {
-        currentRender.cancel();
-        try { await currentRender.promise; } catch (_) { /* Cancellation expected. */ }
-        currentRender = null;
+      const previousRender = currentRender;
+      if (previousRender) {
+        previousRender.cancel();
+        try { await previousRender.promise; } catch (_) { /* Cancellation expected. */ }
+        if (currentRender === previousRender) currentRender = null;
       }
-      if (sequence !== generation || !pdf) return;
+      if (sequence !== generation || !pdf || !stage.clientWidth) return;
       loading.hidden = false;
       canvas.hidden = true;
       try {
         const page = await pdf.getPage(pageNumber);
-        if (sequence !== generation || !pdf) return;
+        if (sequence !== generation || !pdf || !stage.clientWidth) return;
         const original = page.getViewport({scale: 1});
         const width = Math.max(180, stage.clientWidth - (matchMedia("(max-width: 600px)").matches ? 20 : 48));
         const viewport = page.getViewport({scale: width / original.width * zoom / 100});
@@ -222,11 +244,12 @@
         canvas.style.height = Math.round(viewport.height) + "px";
         const context = canvas.getContext("2d", {alpha: false});
         if (!context) throw new Error("Canvas unavailable");
-        context.setTransform(scale, 0, 0, scale, 0, 0);
-        currentRender = page.render({canvasContext: context, viewport});
-        await currentRender.promise;
+        const transform = scale === 1 ? null : [scale, 0, 0, scale, 0, 0];
+        const renderTask = page.render({canvasContext: context, viewport, transform});
+        currentRender = renderTask;
+        await renderTask.promise;
         if (sequence !== generation || !pdf) return;
-        currentRender = null;
+        if (currentRender === renderTask) currentRender = null;
         loading.hidden = true;
         canvas.hidden = false;
         updateControls();
@@ -287,6 +310,7 @@
         updateControls();
       } else {
         moveTo(entered);
+        updateControls();
       }
     });
     minus.addEventListener("click", () => changeZoom(zoom - 25));
@@ -343,6 +367,7 @@
       }
     });
     stage.addEventListener("keydown", event => {
+      if (!pdf) return;
       if (event.key === "ArrowRight" || event.key === "PageDown") {
         event.preventDefault();
         moveTo(pageNumber + 1);
@@ -352,22 +377,46 @@
       }
     });
     stage.addEventListener("touchstart", event => {
-      if (zoom !== 100 || event.touches.length !== 1) return;
+      touchStart = null;
+      if (!pdf || zoom !== 100 || event.touches.length !== 1) return;
       touchStart = {x: event.touches[0].clientX, y: event.touches[0].clientY};
     }, {passive: true});
     stage.addEventListener("touchend", event => {
-      if (!touchStart || zoom !== 100 || !event.changedTouches.length) return;
-      const dx = event.changedTouches[0].clientX - touchStart.x;
-      const dy = event.changedTouches[0].clientY - touchStart.y;
+      const start = touchStart;
       touchStart = null;
+      if (!start || !pdf || zoom !== 100 || !event.changedTouches.length) return;
+      const dx = event.changedTouches[0].clientX - start.x;
+      const dy = event.changedTouches[0].clientY - start.y;
       if (Math.abs(dx) >= 70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
         moveTo(pageNumber + (dx < 0 ? 1 : -1));
       }
     }, {passive: true});
-    window.addEventListener("resize", () => {
-      if (!pdf || zoom !== 100) return;
+    stage.addEventListener("touchcancel", () => { touchStart = null; }, {passive: true});
+    const resize = () => {
+      if (!pdf || !stage.clientWidth) return;
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(draw, 160);
+    };
+    if ("ResizeObserver" in window) {
+      let lastWidth = 0;
+      const observer = new ResizeObserver(() => {
+        const width = stage.clientWidth;
+        if (width === lastWidth) return;
+        lastWidth = width;
+        resize();
+      });
+      observer.observe(stage);
+    } else {
+      window.addEventListener("resize", resize);
+      article.addEventListener("chapter-open", resize);
+    }
+    window.addEventListener("pageshow", event => {
+      if (!event.persisted || !expanded) return;
+      expanded = false;
+      reader.classList.remove("pdf-reader-expanded");
+      document.body.classList.remove("pdf-reader-open");
+      updateFullscreen();
+      resize();
     });
 
     if ("IntersectionObserver" in window) {
@@ -433,6 +482,7 @@
     }
     const setChapterExpanded = expanded => {
       body.hidden = !expanded;
+      if (expanded) body.querySelectorAll(".pdf-document").forEach(article => article.dispatchEvent(new Event("chapter-open")));
       toggle.setAttribute("aria-expanded", String(expanded));
       toggle.setAttribute("aria-label", (expanded ? "Collapse " : "Expand ") + chapter.title + " section");
       toggle.textContent = expanded ? "COLLAPSE" : "EXPAND";

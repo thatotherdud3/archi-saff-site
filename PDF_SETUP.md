@@ -6,7 +6,7 @@ The Projects grid opens a shared project page. Each project can show three chapt
 2. **Design & Technical Journal** — one or more separate journal PDFs.
 3. **Model Photography** — a separate PDF when available.
 
-Edit `projects-data.js` for each project. Set `pdf` to its design presentation, `journalPdfs` to an array of journal PDFs (title and path), and `modelPhotographyPdf` to the photography PDF path or `null` until it is ready. The project title, description, location, year and category also live here. These fields will eventually move into WordPress/Elementor rather than requiring code edits.
+Edit `projects-data.js` for each project. Set `pdf` to its design presentation, `journalPdfs` to an array of journal PDFs (title and path), and `modelPhotographyPdf` to the photography PDF path or `null` until it is ready. The project title, description, location, year and category also live here. These fields will eventually move into WordPress custom fields rather than requiring code edits.
 
 Example:
 
@@ -26,7 +26,7 @@ Keep PDF paths relative to the website, in `assets/pdfs/` (subfolders are suppor
 - Project Design: `assets/pdfs/Archway_Markets_Timber_Shop_Web.pdf` — live
 - Design Journal: `assets/pdfs/5123ASA-Saffron Jones-Design Journal.pdf` — live
 - Technical Journal: `assets/pdfs/Tech journal.pdf` — live
-- Model Photography: not linked yet. The newly uploaded file is titled *Tech Journal*, so it is displayed as a journal rather than mislabelled as a separate photography collection. Set `modelPhotographyPdf` when a distinct photography PDF is identified.
+- Model Photography: not linked yet. The supplied *Tech Journal* is currently displayed under chapter 03 using its actual document title; move it into chapter 02 if the content grouping changes. Set `modelPhotographyPdf` when a distinct photography PDF is identified.
 
 The Projects grid cover is generated **only from the first page of the main project design PDF**, never from journals. Keep cover content away from document edges. The generated card image is stored in `assets/previews/<project-id>.jpg`.
 
@@ -34,4 +34,4 @@ All viewers load lazily as visitors scroll down, with their own page navigation,
 
 ### Publishing
 
-The PDFs are publicly accessible. Test through the deployed site or a local HTTP server, not `file://`, and only upload content Saffron is happy to publish. No upload dashboard exists in this static build. The future WordPress implementation should use custom fields or an Elementor-compatible project template with three file groups.
+The PDFs are publicly accessible. Test through the deployed site or a local HTTP server, not `file://`, and only upload content Saffron is happy to publish. No upload dashboard exists in this static build. The future WordPress implementation should use custom fields and a bespoke project template with three file groups.
