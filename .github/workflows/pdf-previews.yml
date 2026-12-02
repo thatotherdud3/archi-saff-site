@@ -5,15 +5,23 @@ on:
     branches: [main]
     paths:
       - "assets/pdfs/**"
+      - "projects-data.js"
       - ".github/workflows/pdf-previews.yml"
       - "scripts/generate_pdf_previews.py"
   workflow_dispatch:
 
+concurrency:
+  group: pdf-previews-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   preview:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

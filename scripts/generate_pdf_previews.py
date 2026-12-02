@@ -38,7 +38,8 @@ for block in blocks:
         if not pdf.page_count:
             raise ValueError(f"Project design PDF has no pages: {path}")
         first_page = pdf[0]
-        scale = 900 / first_page.rect.width
+        # Bound both dimensions, including unusually tall pages.
+        scale = 900 / max(first_page.rect.width, first_page.rect.height)
         pix = first_page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
         image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
         dest = out_dir / f"{project_id}.jpg"

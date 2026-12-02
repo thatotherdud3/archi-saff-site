@@ -71,11 +71,11 @@ if (loader) {
       return;
     }
 
-    if (!/\.html?$/i.test(destination.pathname)) return;
+    if (!isMainPage(destination)) return;
 
     // Project details, case studies and other internal pages use normal navigation.
     // This keeps the Archi/Saff interstitial strictly between the four main pages.
-    if (!isMainPage(new URL(location.href)) || !isMainPage(destination)) return;
+    if (!isMainPage(new URL(location.href))) return;
 
     event.preventDefault();
     if (reducedMotion) {
@@ -140,7 +140,19 @@ addEventListener('pageshow', event => {
 });
 
 /* Placeholder social URLs must not open an empty tab before Saff supplies links. */
-$$('a[href="#"]').forEach(link => link.addEventListener('click', event => event.preventDefault()));
+$('a[href="#"]').forEach(link => {
+  link.setAttribute('aria-disabled', 'true');
+  link.addEventListener('click', event => event.preventDefault());
+  link.addEventListener('auxclick', event => event.preventDefault());
+});
+
+/* Keep the SVG fallback visible until the generated project cover loads. */
+$('.project-cover-generated').forEach(image => {
+  const syncCover = () => { image.hidden = !image.naturalWidth; };
+  image.addEventListener('load', syncCover);
+  image.addEventListener('error', syncCover);
+  if (image.complete) syncCover();
+});
 
 /* ---- accessible mobile navigation ---- */
 const mobileMenuToggle = $('.mobile-menu-toggle');
@@ -187,53 +199,6 @@ $$('.ftabs button').forEach(b => {
       t.style.display = f === 'all' || t.dataset.f === f ? '' : 'none';
     });
   });
-});
-
-/* ---- inspirations data + viewer (Inspirations page only) ---- */
-const inspData=[
-  {t:'Weight & Shadow',b:"I keep coming back to this one for how the light carves the concrete into something almost soft. It's a reminder that heaviness and warmth aren't opposites."},
-  {t:'Curved Volume',b:"The way this ramp bends against the sky feels less like engineering and more like a gesture. Proportion over ornament, every time."},
-  {t:'Layered Form',b:'Stacked, staggered blocks that read differently from every angle. I love buildings that reward walking around them slowly.'},
-  {t:'Light on White',b:'A single raking shadow doing all the work here. Minimal material, maximum atmosphere — the goal I keep chasing.'},
-  {t:'Raw Texture',b:'Board-formed concrete up close, every grain of the timber mould still visible. The material remembers how it was made.'},
-  {t:'Quiet Corner',b:"Not every inspiration needs to be monumental. This stairwell is just honest, functional, and calm."},
-  {t:'Threshold',b:'The moment between outside and in — that in-between space says more about a building than its facade does.'},
-  {t:'Mass & Void',b:'Solid against empty. This is the proportion study I keep returning to when a design feels too busy.'}
-];
-const inspGrid = $('#inspGrid');
-if (inspGrid) {
-  // Tiles live in HTML too, so a script error can never leave an empty archive.
-  $$('.insp-tile', inspGrid).forEach(tile => {
-    const i = Number(tile.dataset.i);
-    if (!Number.isInteger(i) || !inspData[i]) return;
-    tile.addEventListener('click', () => openViewer(i));
-  });
-}
-const viewer=$('#viewer');
-let lastInspirationTile = null;
-function openViewer(i){
-  const d=inspData[i];
-  lastInspirationTile = $('.insp-tile[data-i="' + i + '"]');
-  $('#viewerNum').textContent='0'+(i+1);
-  $('#viewerTitle').textContent=d.t;
-  $('#viewerBody').textContent=d.b;
-  $('#viewerImg').setAttribute('data-label',d.t);
-  viewer.classList.add('on');
-  viewer.scrollIntoView({behavior:reducedMotion ? 'instant' : 'smooth',block:'start'});
-  viewerClose?.focus({preventScroll:true});
-}
-const viewerClose=$('#viewerClose');
-function closeViewer() {
-  viewer?.classList.remove('on');
-  lastInspirationTile?.focus({preventScroll:true});
-  lastInspirationTile?.scrollIntoView({
-    behavior: reducedMotion ? 'instant' : 'smooth',
-    block: 'nearest'
-  });
-}
-if (viewerClose) viewerClose.addEventListener('click', closeViewer);
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && viewer?.classList.contains('on')) closeViewer();
 });
 
 /* ---- magnetic links, calculated from a fixed starting rectangle ---- */
